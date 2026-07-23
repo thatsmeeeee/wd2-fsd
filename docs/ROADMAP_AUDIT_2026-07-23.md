@@ -26,7 +26,7 @@ Live control, větší model a další ladění ActionGate jsou do té doby mimo
 
 ### P0 — reprodukovatelnost a technický základ
 
-- [ ] Vytvořit první Git commit a označit frozen V3 artefakty/tagem.
+- [x] Vytvořit první Git commit; baseline commit je `cd1ae7f`.
 - [x] Opravit standardní `pytest` bez ručního `PYTHONPATH=src` — 48 testů prochází.
 - [x] Opravit 49 aktuálních Ruff chyb — `ruff check .` nyní prochází.
 - [ ] Sjednotit checkpoint/runtime config; přidat compatibility assert.
