@@ -358,21 +358,15 @@ Each model must pass all earlier gates before moving forward:
 
 ## Immediate next work
 
-1. Execute the frozen
-   [`causal history diagnostic plan`](docs/CAUSAL_HISTORY_DIAGNOSTIC_PLAN.md):
-   counterfactual V3 history audit, onset/continuation scoring, controlled
-   vision-only baseline and a non-deployable future-frame oracle.
-2. Do not repeat V3 cold-start/history-dropout fine-tuning: it was already
-   tried and did not repair the self-history collapse.
-3. Use the documented branch decision to choose exactly one next intervention:
-   vision-first policy, explicit intent/planner, timestamp/label repair, or
-   recovery/rollout data.
-4. Require nondegenerate `gated_self`, brake output and plausible switch/run
-   statistics before interpreting scene/minimap/history ablations.
-5. Freeze a replacement only after grouped development results are clear, then
-   seal and evaluate one brand-new disjoint release holdout once. Keep the live
-   harness disabled until that candidate passes; GuardNet and minimap route-line
-   work remain later prerequisites for expanding live use.
+1. Keep the P0 baseline reproducible: standard tests/lint/config contract are
+   green; stale and completed runs are listed in
+   [`docs/EXPERIMENT_REGISTRY.md`](docs/EXPERIMENT_REGISTRY.md).
+2. Run only the bounded causal screen-context probe: 1–2 seconds of screen
+   context, minimap masked, no action history and no future frames.
+3. Compare single-frame, temporal pooling/TCN and temporal-shuffle baselines
+   with grouped holdout, onset metrics, calibration and worst-group results.
+4. Stop the route-conditioned controller branch if the probe fails; do not
+   enlarge the model or reopen consumed holdouts. Live harness stays disabled.
 
 ## Safety boundary
 

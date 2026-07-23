@@ -1,4 +1,10 @@
-# WD2 project status — 2026-07-19
+# WD2 project status — 2026-07-23
+
+Operational status: P0 reproducibility cleanup is complete (`pytest -q` = 52
+passed, Ruff clean, checkpoint/runtime contract unified). Run ownership and
+stale progress files are tracked in [`EXPERIMENT_REGISTRY.md`](EXPERIMENT_REGISTRY.md);
+no long-running job is active. The next authorized bounded experiment is the
+causal 1–2 second screen-context branch-affordance probe.
 
 ## Current reference model
 
@@ -32,7 +38,7 @@ confidence across steering, throttle and brake. A binary key-up decision uses
 event labels, logs include all logits/probabilities/confidence components, and
 sequence metrics are segmented by session. Regression coverage is in
 `tests/test_action_gate.py`, `tests/test_deployment_parity_score.py` and
-`tests/test_parity_contract.py`; the suite passes `23` tests.
+`tests/test_parity_contract.py`; the suite passes `52` tests.
 
 The corrected audit also overturns the initial causal explanation: at the old
 `0.85` threshold, V3 `gated_self` proposed a neutral action on 99.95% of ticks

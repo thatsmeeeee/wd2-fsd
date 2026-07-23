@@ -32,9 +32,11 @@ Live control, větší model a další ladění ActionGate jsou do té doby mimo
 - [x] Sjednotit checkpoint/runtime config; přidat compatibility assert a sdílený loader.
 - [ ] Rozdělit shadow replay na explicitní `expert` a `self` režim, aby se
       nezaměňoval teacher-forced replay za deployment replay.
-- [ ] Aktualizovat autoritativní status dokument a označit staré běhy jako
-      `complete`, `aborted`, `consumed` nebo `sealed`.
-- [ ] Přidat registry/checksums pro manifesty, checkpointy a prostředí.
+- [x] Aktualizovat autoritativní status dokument a označit staré běhy jako
+      `complete`, `aborted`, `consumed` nebo `sealed` — viz
+      [`EXPERIMENT_REGISTRY.md`](EXPERIMENT_REGISTRY.md).
+- [ ] Přidat checksums pro manifesty, checkpointy a prostředí (registry běhů je
+      nyní založen).
 
 ### P1 — nejbližší bounded experiment
 
@@ -96,12 +98,12 @@ Live control, větší model a další ladění ActionGate jsou do té doby mimo
 
 ## První pracovní úkol
 
-Aktuální krok: **P0 — reprodukovatelnost a technický základ**. Začneme test/lint
-baseline, protože bez něj nemá smysl měnit výzkumný kód.
+Aktuální krok: **P1 — causal screen-context probe**. P0 baseline, status a
+registry jsou hotové; další běh musí být omezený, bez minimapy, action history a
+budoucích framů.
 
 Evidence z auditu:
 
-- `PYTHONPATH=src .venv/bin/python -m pytest -q` → 48 passed.
-- běžný `.venv/bin/python -m pytest -q` → import failure `wd2_controller`.
-- `.venv/bin/python -m ruff check .` → 49 chyb.
+- `.venv/bin/python -m pytest -q` → 52 passed.
+- `.venv/bin/ruff check .` → clean.
 - aktuální V4 sessions prošly strict recorder validací.

@@ -2,8 +2,10 @@
 
 ## Current corpus
 
-The workspace contains 18 captured Watch Dogs 2 / GeForce NOW sessions,
-approximately 28 GB at the time of this document. Existing training data are
+The workspace contains source captures plus derived and holdout materializations
+from Watch Dogs 2 / GeForce NOW sessions. Generated data are intentionally
+ignored by Git; use the manifests and split metadata below as the reproducible
+index. Existing training data are
 predominantly 1280×720 JPEG frames with keyboard action labels, frame receipt
 timestamps, focus/window validity and visual hashes. New capture can use HEVC
 chunks, which must be materialized to a derived JPEG session before training.
