@@ -45,11 +45,14 @@ def main() -> None:
     import torch
     import yaml
     from torch.utils.data import DataLoader
+    from wd2_controller.checkpoint_runtime import build_policy_checkpoint, read_policy_checkpoint
     from wd2_controller.data import DrivingClipDataset
-    from wd2_controller.model import DualStreamPolicy
     from wd2_controller.train import choose_device
 
-    config = yaml.safe_load(args.config.read_text(encoding="utf-8"))
+    supplied_config = yaml.safe_load(args.config.read_text(encoding="utf-8"))
+    checkpoint = read_policy_checkpoint(args.checkpoint)
+    device = choose_device(supplied_config.get("train", {}).get("device", "auto"))
+    model, config = build_policy_checkpoint(checkpoint, device, supplied_config)
     data_cfg = config["data"]
     dataset = DrivingClipDataset(
         args.manifest,
@@ -60,10 +63,6 @@ def main() -> None:
         valid_only=data_cfg["valid_only"],
         target_mode=data_cfg.get("target_mode", "event"),
     )
-    device = choose_device(config["train"]["device"])
-    checkpoint = torch.load(args.checkpoint, map_location=device, weights_only=False)
-    model = DualStreamPolicy(**checkpoint["config"]["model"]).to(device).eval()
-    model.load_state_dict(checkpoint["model"])
     loader = DataLoader(dataset, batch_size=config["train"]["batch_size"], shuffle=False, num_workers=0)
     truth, prediction, repeat_prediction = [], [], []
     pedal_names = ("throttle", "brake")

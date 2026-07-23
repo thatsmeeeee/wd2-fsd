@@ -22,8 +22,8 @@ import yaml
 from PIL import Image
 
 from .action_gate import ActionGate, KeyboardAction, action_confidence
+from .checkpoint_runtime import build_policy_checkpoint, read_policy_checkpoint
 from .data import crop_minimap, image_tensor
-from .model import DualStreamPolicy
 from .train import choose_device
 
 
@@ -163,11 +163,10 @@ def main() -> None:
         raise SystemExit("--rate-hz must be between 1 and 10.")
 
     require_accessibility_permission()
-    config = yaml.safe_load(args.config.read_text(encoding="utf-8"))
-    device = choose_device(config["train"]["device"])
-    checkpoint = torch.load(args.checkpoint, map_location=device, weights_only=False)
-    model = DualStreamPolicy(**checkpoint["config"]["model"]).to(device).eval()
-    model.load_state_dict(checkpoint["model"])
+    supplied_config = yaml.safe_load(args.config.read_text(encoding="utf-8"))
+    checkpoint = read_policy_checkpoint(args.checkpoint)
+    device = choose_device(supplied_config.get("train", {}).get("device", "auto"))
+    model, config = build_policy_checkpoint(checkpoint, device, supplied_config)
     clip_length = int(config["data"]["clip_length"])
     box = tuple(config["data"]["minimap_box"])
     frames, minimaps, previous_actions = (

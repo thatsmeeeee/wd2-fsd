@@ -19,8 +19,8 @@ import torch
 import yaml
 from PIL import Image
 
+from wd2_controller.checkpoint_runtime import build_policy_checkpoint, read_policy_checkpoint
 from wd2_controller.data import crop_minimap, image_tensor, read_jsonl
-from wd2_controller.model import DualStreamPolicy
 from wd2_controller.parity import parity_action_vector, parity_target
 from wd2_controller.train import choose_device
 
@@ -108,14 +108,13 @@ def main() -> None:
     if args.max_clips < 0 or args.matched_min_separation_ms < 0:
         raise SystemExit("clip count and separation must be non-negative")
 
-    config = yaml.safe_load(args.config.read_text(encoding="utf-8"))
+    supplied_config = yaml.safe_load(args.config.read_text(encoding="utf-8"))
+    checkpoint = read_policy_checkpoint(args.checkpoint)
+    device = choose_device(supplied_config.get("train", {}).get("device", "auto"))
+    model, config = build_policy_checkpoint(checkpoint, device, supplied_config)
     data = config["data"]
     target_mode = data.get("target_mode", "event")
     clip_length = int(data["clip_length"])
-    device = choose_device(config["train"]["device"])
-    checkpoint = torch.load(args.checkpoint, map_location=device, weights_only=False)
-    model = DualStreamPolicy(**checkpoint["config"]["model"]).to(device).eval()
-    model.load_state_dict(checkpoint["model"])
 
     sessions: dict[str, list[dict]] = defaultdict(list)
     for row in read_jsonl(args.manifest):

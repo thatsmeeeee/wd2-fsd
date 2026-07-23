@@ -16,9 +16,9 @@ import yaml
 from torch.utils.data import DataLoader
 
 from wd2_controller.action_gate import KeyboardAction, action_confidence
+from wd2_controller.checkpoint_runtime import build_policy_checkpoint, read_policy_checkpoint
 from wd2_controller.data import DrivingClipDataset
 from wd2_controller.parity import parity_target
-from wd2_controller.model import DualStreamPolicy
 from wd2_controller.train import choose_device
 
 
@@ -29,7 +29,10 @@ def main() -> None:
     parser.add_argument("--config", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
-    config = yaml.safe_load(args.config.read_text(encoding="utf-8"))
+    supplied_config = yaml.safe_load(args.config.read_text(encoding="utf-8"))
+    checkpoint = read_policy_checkpoint(args.checkpoint)
+    device = choose_device(supplied_config.get("train", {}).get("device", "auto"))
+    model, config = build_policy_checkpoint(checkpoint, device, supplied_config)
     data = config["data"]
     target_index = int(data.get("target_index", -1))
     dataset = DrivingClipDataset(
@@ -39,10 +42,6 @@ def main() -> None:
         minimap_box=tuple(data["minimap_box"]), valid_only=data["valid_only"],
         target_mode=data.get("target_mode", "event"), target_index=target_index,
     )
-    device = choose_device(config["train"]["device"])
-    checkpoint = torch.load(args.checkpoint, map_location=device, weights_only=False)
-    model = DualStreamPolicy(**checkpoint["config"]["model"]).to(device).eval()
-    model.load_state_dict(checkpoint["model"])
     loader = DataLoader(dataset, batch_size=config["train"]["batch_size"], shuffle=False,
                         num_workers=config["train"]["num_workers"])
     args.output.parent.mkdir(parents=True, exist_ok=True)

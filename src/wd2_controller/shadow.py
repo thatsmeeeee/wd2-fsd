@@ -11,8 +11,8 @@ import torch
 import yaml
 
 from .action_gate import ActionGate, KeyboardAction, action_confidence
+from .checkpoint_runtime import build_policy_checkpoint, read_policy_checkpoint
 from .data import action_target, crop_minimap, image_tensor, read_jsonl
-from .model import DualStreamPolicy
 from .train import choose_device
 
 
@@ -20,16 +20,15 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Replay a recorded session through a model without controlling the game.")
     parser.add_argument("session", type=Path)
     parser.add_argument("--checkpoint", type=Path, required=True)
-    parser.add_argument("--config", type=Path, default=Path("configs/default.yaml"))
+    parser.add_argument("--config", type=Path, help="Optional runtime YAML; checkpoint owns model/data settings.")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
 
-    config = yaml.safe_load(args.config.read_text(encoding="utf-8"))
-    device = choose_device(config["train"]["device"])
-    checkpoint = torch.load(args.checkpoint, map_location=device, weights_only=False)
-    model = DualStreamPolicy(**checkpoint["config"]["model"]).to(device)
-    model.load_state_dict(checkpoint["model"])
-    model.eval()
+    supplied_config = yaml.safe_load(args.config.read_text(encoding="utf-8")) if args.config else None
+    checkpoint = read_policy_checkpoint(args.checkpoint)
+    requested_device = (supplied_config or checkpoint["config"]).get("train", {}).get("device", "auto")
+    device = choose_device(requested_device)
+    model, config = build_policy_checkpoint(checkpoint, device, supplied_config)
     output = args.output or args.session / "diagnostics" / "shadow_predictions.jsonl"
     output.parent.mkdir(parents=True, exist_ok=True)
 
@@ -50,7 +49,7 @@ def main() -> None:
                     image_tensor(image, (config["data"]["image_width"], config["data"]["image_height"])),
                     image_tensor(crop_minimap(image, tuple(config["data"]["minimap_box"])), (192, 192)),
                 ))
-            action = action_target(label)
+            action = action_target(label, config["data"].get("target_mode", "event"))
             actions.append(previous_action)
             previous_action = [action["throttle"], action["steer"] < 0, action["steer"] > 0,
                                action["brake_reverse"]]

@@ -29,7 +29,7 @@ Live control, větší model a další ladění ActionGate jsou do té doby mimo
 - [x] Vytvořit první Git commit; baseline commit je `cd1ae7f`.
 - [x] Opravit standardní `pytest` bez ručního `PYTHONPATH=src` — 48 testů prochází.
 - [x] Opravit 49 aktuálních Ruff chyb — `ruff check .` nyní prochází.
-- [ ] Sjednotit checkpoint/runtime config; přidat compatibility assert.
+- [x] Sjednotit checkpoint/runtime config; přidat compatibility assert a sdílený loader.
 - [ ] Rozdělit shadow replay na explicitní `expert` a `self` režim, aby se
       nezaměňoval teacher-forced replay za deployment replay.
 - [ ] Aktualizovat autoritativní status dokument a označit staré běhy jako
