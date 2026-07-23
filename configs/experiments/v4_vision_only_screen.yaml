@@ -1,0 +1,36 @@
+# Phase-C screening baseline. This differs from v4_parity only by removing
+# action-history from the model; data, labels, timing and optimization remain fixed.
+seed: 23
+data:
+  image_width: 384
+  image_height: 216
+  minimap_box: [0.0, 0.67, 0.16, 1.0]
+  clip_length: 10
+  stride: 1
+  label_offset_ms: 0
+  valid_only: true
+  target_mode: event
+model:
+  feature_dim: 256
+  hidden_dim: 512
+  gru_layers: 1
+  action_horizon: 1
+  action_input_dim: 4
+  pedal_dim: 2
+  scene_pool_size: [1, 1]
+  map_pool_size: [1, 1]
+  use_minimap: true
+  use_previous_action: false
+train:
+  # Runtime-only adjustment: batch 64 caused 18.5 GB image-tensor pressure on
+  # this machine before completing a second batch. Dataset/model/loss/epochs
+  # are unchanged; this only trades a smaller batch for viable execution.
+  batch_size: 16
+  epochs: 6
+  early_stopping_patience: 3
+  learning_rate: 0.0002
+  num_workers: 4
+  device: auto
+  steer_balance: {mode: none}
+  pedal_balance: {mode: none}
+  sampling: {turn_multiplier: 1.0, brake_multiplier: 1.0}

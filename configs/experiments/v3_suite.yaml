@@ -1,0 +1,100 @@
+# Staged tournament. Every tuning run uses train+validation only. The untouched
+# legacy benchmark split is opened only for the three confirmation seeds of one
+# final recipe. A genuinely unseen release set still requires newly recorded sessions.
+name: v3-systematic
+base_config: configs/experiments/v3_base.yaml
+output_dir: artifacts/experiments/v3-systematic
+train_manifest: splits/v2/train.jsonl
+val_manifest: splits/v2/val.jsonl
+benchmark_manifest: splits/v2/test.jsonl
+selection_metric: steer_macro_f1
+latency_runs: 50
+
+stages:
+  - name: balancing
+    experiments:
+      - id: no_balance
+        description: Natural distribution; no class weighting or resampling.
+        overrides: {}
+      - id: sqrt_loss
+        description: Gentle square-root inverse loss weights, without resampling.
+        overrides:
+          train:
+            steer_balance: {mode: sqrt_inverse, max_weight: 2.5}
+            pedal_balance: {mode: sqrt_inverse, max_pos_weight: 6.0}
+      - id: effective_number
+        description: Effective-number steering weights and gentle pedal weights.
+        overrides:
+          train:
+            steer_balance: {mode: effective_number, beta: 0.999, max_weight: 2.5}
+            pedal_balance: {mode: sqrt_inverse, max_pos_weight: 6.0}
+      - id: mild_sampler
+        description: Mild event resampling without steering class weights.
+        overrides:
+          train:
+            pedal_balance: {mode: sqrt_inverse, max_pos_weight: 6.0}
+            sampling: {turn_multiplier: 1.75, brake_multiplier: 2.0}
+      - id: sqrt_plus_mild_sampler
+        description: Tests whether a deliberately weak combination helps rather than overwhelms.
+        overrides:
+          train:
+            steer_balance: {mode: sqrt_inverse, max_weight: 2.0}
+            pedal_balance: {mode: sqrt_inverse, max_pos_weight: 6.0}
+            sampling: {turn_multiplier: 1.35, brake_multiplier: 1.5}
+
+  - name: target_labels
+    inherit_best: balancing
+    experiments:
+      - id: event_control
+        description: Keep event-aware A/D/S pulse targets.
+        overrides: {}
+      - id: held_only
+        description: Remove future key-down pulses and learn only captured held states.
+        overrides:
+          data: {target_mode: held}
+
+  - name: representation
+    inherit_best: target_labels
+    experiments:
+      - id: control
+        description: Exact winner from the previous stage.
+        overrides: {}
+      - id: spatial_grid
+        description: Preserve coarse road and route geometry instead of global average pooling.
+        overrides:
+          model:
+            # The scene encoder produces 7x12 features. 7x4 divides that grid
+            # exactly and avoids unsupported non-divisible AdaptiveAvgPool on MPS.
+            scene_pool_size: [7, 4]
+            map_pool_size: [3, 3]
+      - id: spatial_grid_compact
+        description: Spatial geometry with a smaller recurrent state for efficiency.
+        overrides:
+          model:
+            feature_dim: 192
+            hidden_dim: 256
+            scene_pool_size: [7, 4]
+            map_pool_size: [3, 3]
+      - id: no_minimap
+        description: Measures the causal value of the dedicated minimap branch.
+        overrides:
+          model: {use_minimap: false}
+      - id: no_previous_action
+        description: Detects whether the network merely copies control history.
+        overrides:
+          model: {use_previous_action: false}
+      - id: shorter_history
+        description: Six sampled frames instead of ten; tests temporal cost versus value.
+        overrides:
+          data: {clip_length: 6, stride: 3}
+      - id: denser_history
+        description: Ten frames at stride two; shorter wall-clock horizon with denser motion.
+        overrides:
+          data: {clip_length: 10, stride: 2}
+
+confirmation:
+  inherit_best: representation
+  seeds: [23, 41, 73]
+  epochs: 6
+  early_stopping_patience: 3
+  benchmark_all_seeds: true

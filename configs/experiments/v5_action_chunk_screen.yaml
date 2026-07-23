@@ -1,0 +1,34 @@
+# Diagnostic only: predict a short four-tick future action chunk from causal
+# images. This is not a controller and does not consume previous actions.
+seed: 23
+data:
+  image_width: 384
+  image_height: 216
+  minimap_box: [0.0, 0.67, 0.16, 1.0]
+  clip_length: 10
+  stride: 1
+  target_horizon: 4
+  label_offset_ms: 0
+  valid_only: true
+  target_mode: event
+model:
+  feature_dim: 256
+  hidden_dim: 512
+  gru_layers: 1
+  action_horizon: 4
+  action_input_dim: 4
+  pedal_dim: 2
+  scene_pool_size: [1, 1]
+  map_pool_size: [1, 1]
+  use_minimap: true
+  use_previous_action: false
+train:
+  batch_size: 16
+  epochs: 6
+  early_stopping_patience: 3
+  learning_rate: 0.0002
+  num_workers: 4
+  device: auto
+  steer_balance: {mode: none}
+  pedal_balance: {mode: none}
+  sampling: {turn_multiplier: 1.0, brake_multiplier: 1.0}

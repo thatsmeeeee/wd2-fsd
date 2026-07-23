@@ -1,0 +1,8 @@
+parent_checkpoint: artifacts/releases/v3-candidate-2026-07-15/model.pt
+train_manifest: splits/v2/train.jsonl
+val_manifest: splits/v2/val.jsonl
+launch_events: artifacts/events/v3-finetune/train_launch_750ms.jsonl
+non_launch_events: artifacts/events/v3-finetune/train_non_launch_750ms_1000ms.jsonl
+output_dir: artifacts/experiments/v3-finetune
+history_dropout: 0.5
+event_mix: [0.15, 0.15, 0.70]

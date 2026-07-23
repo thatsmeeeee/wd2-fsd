@@ -1,0 +1,33 @@
+# macOS
+.DS_Store
+
+# Python environments and generated package metadata
+.venv/
+*.egg-info/
+
+# Python caches and test/tool output
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+.coverage.*
+htmlcov/
+
+# Editors
+.idea/
+.vscode/
+*.swp
+
+# Local build output
+.build/
+build/
+dist/
+
+# Generated research data and outputs
+datasets/*
+!datasets/.gitkeep
+artifacts/
+manifests/
+splits/

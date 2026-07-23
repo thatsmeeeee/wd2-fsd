@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "wd2-controller-gate"
+version = "0.1.0"
+description = "Data, training, shadow-mode inference, and safety gating for WD2 driving control."
+requires-python = ">=3.11,<3.14"
+dependencies = [
+  "numpy>=2.0",
+  "Pillow>=10.0",
+  "PyYAML>=6.0",
+  "torch>=2.4",
+  "torchvision>=0.19",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0", "ruff>=0.8"]
+vision = ["opencv-python>=4.10"]
+export = ["coremltools>=8.0"]
+live = ["pyobjc-framework-Cocoa>=10.3", "pyobjc-framework-Quartz>=10.3"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
