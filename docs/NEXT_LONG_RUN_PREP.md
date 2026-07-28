@@ -1,5 +1,10 @@
 # Next long-run preparation
 
+> Superseded preparation, updated 2026-07-28: the listed action-chunk and
+> motion audits are historical/diagnostic. The current authorized work is the
+> frozen DINOv3 ConvNeXt Tiny action-only foundation-policy implementation; no
+> long run is active. See [`ROADMAP_2026-07-26.md`](ROADMAP_2026-07-26.md).
+
 Status: prepared, **not running**. The negative `future4` oracle means a
 future-frame current-key classifier is not the next justified model.
 

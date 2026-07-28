@@ -16,11 +16,14 @@ parser.add_argument("--output", type=Path, default=Path("artifacts/intervention-
 parser.add_argument("--discard", action="store_true")
 parser.add_argument("--emergency-stop", action="store_true")
 parser.add_argument("--simulate-crash", action="store_true")
+parser.add_argument("--repeat-mistake", action="store_true")
 args = parser.parse_args()
 controller = InterventionController(args.output, "simulated-session")
 for i in range(10):
     controller.record(FrameSample(i * 1_000_000_000, i, {"steer": 0}, "model_proposed", b"jpeg"))
 controller.f8(10_000_000_000)
+if args.repeat_mistake:
+    controller.repeat_mistake(10_100_000_000)
 if args.simulate_crash:
     print("recovered:", InterventionController.recover_interrupted(args.output))
     raise SystemExit

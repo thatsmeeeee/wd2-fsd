@@ -22,7 +22,7 @@ Read `train.json`, `val.json`, and inspect both contact sheets. A later route
 state prototype is permitted only if the selected pixels are visibly the active
 route in a broad range of sessions, not merely a matching cyan HUD element.
 
-If it passes manual review, the next experiment is still a **feature-quality
+If it passes manual review, the historical follow-up experiment was a **feature-quality
 probe**, not V6 training: extract a current-frame route direction/curvature
 candidate and score its association with *future* steering onset only as an
 evaluation label. The feature itself must never use future recorded frames,

@@ -1,6 +1,6 @@
 # WD2 Controller Gate
 
-Research stack for learning a safe driving policy for Watch Dogs 2 streamed through NVIDIA GeForce NOW on macOS. This is a game-research project. It includes recording, data audits, training, **offline shadow mode**, and a deliberately constrained macOS live harness. The current V3 candidate is blocked from that harness by its corrected deployment-parity result; it is not an unattended-control system.
+Research stack for learning a supervised driving policy for Watch Dogs 2 streamed through NVIDIA GeForce NOW on macOS. It includes recording, data audits, training, **offline shadow mode**, and a deliberately constrained macOS live harness. The project is not an unattended-control system. The current V3 candidate remains blocked by its corrected deployment-parity result.
 
 ## Current state
 
@@ -18,12 +18,28 @@ Implemented now:
   session-aware stability scoring and a five-threshold development calibration;
 - a corrected V0–V6 diagnostic suite showing that V3 `gated_self` remains
   degenerate even at the least restrictive tested threshold.
+- selector diagnostics for directional label prevalence, candidate ordering and
+  route-group separability; the current targeted-right evidence remains below
+  random and selector output is abstention-only;
+- an onset/brake-aware policy checkpoint selector and bounded no-history
+  V7/V8 development candidates with mandatory `gated_self` replay.
 
 Not implemented yet:
 
-- camera/minimap auto-labelers and route-line parser;
-- a trained independent GuardNet;
-- trained auxiliary motion/path/risk heads (the modules exist, but current training does not supervise them).
+- the DINOv3 foundation-encoder policy family;
+- offline Depth Anything / RAFT pseudo-label preparation and trained auxiliary
+  motion, geometry, path and risk heads;
+- a validated route-state command extractor;
+- an independent GuardNet (deliberately deferred from the current manually
+  supervised research mode).
+
+The next policy candidate must not use raw previous-action input. The current
+first deliverable is a frozen DINOv3 ConvNeXt Tiny scene encoder with a causal
+temporal policy, evaluated against V8 on the existing grouped split. Depth
+Anything V2 Small and RAFT Small are offline teachers only: the deployed policy
+will receive RGB history plus a high-level minimap route command, never teacher
+outputs. The complete gated work order is in
+[`docs/ROADMAP_2026-07-26.md`](docs/ROADMAP_2026-07-26.md).
 
 The active checkpoint is
 [`artifacts/releases/v3-candidate-2026-07-15/`](artifacts/releases/v3-candidate-2026-07-15/).
@@ -41,29 +57,34 @@ brake F1 `0`. The raw/post-gate audit is in
 
 ## Target architecture
 
-The deployed target is deliberately compact: one stateful policy, one independent guard model, and a deterministic gate. It borrows the useful parts of large autonomy stacks—temporal perception, a data flywheel, auxiliary training tasks, and closed-loop evaluation—without trying to reproduce a fleet-scale multi-camera transformer on a 24 GB fanless MacBook Air.
+The near-term deployed target is deliberately compact: one stateful RGB policy,
+an explicit minimap route command and deterministic safeguards. It borrows the
+useful parts of larger autonomy stacks—pretrained visual features, temporal
+perception, auxiliary training tasks and a recovery data flywheel—without
+trying to reproduce a fleet-scale multi-camera transformer on a 24 GB fanless
+MacBook Air. An independent guard model is deferred until extended operation is
+under consideration.
 
 ```text
 GFN frame stream (15 Hz base, 30 Hz action bursts)
-  ├─ GuardNet (5–10 Hz): driving/menu/loading/on-foot/frozen/focus validity
+  ├─ minimap route-state extractor -> left / straight / right / arrival / uncertain
   └─ DrivePolicy
-       ├─ scene encoder: 384×216 RGB
-       ├─ minimap encoder: 192×192 crop
-       ├─ previous action history
-       └─ compact temporal memory
-            ├─ steer / throttle / brake policy (no handbrake)
-            ├─ future route/path and relative motion (after labels exist)
-            ├─ object/occupancy tracks and hazard risk (later milestone)
-            └─ confidence / out-of-distribution estimate
+       ├─ frozen DINOv3 ConvNeXt Tiny scene encoder
+       ├─ spatial adapter + causal temporal memory
+       ├─ RGB history + explicit high-level route context
+       └─ steer / throttle / brake + auxiliary motion/path/risk outputs
                  ↓
-          deterministic ActionGate
+          deterministic focus, freshness, takeover and ActionGate safeguards
                  ↓
-        30-second human-gated macOS flight-test executor
+        bounded human-gated macOS research executor
 ```
 
-There is no direct speedometer signal. We will not infer fake km/h. A later auxiliary objective will learn relative motion from frame-to-frame visual motion, minimap motion, and action history and will be evaluated with manually tagged stopped/slow/normal/fast clips. The current v2 trainer does **not** supervise this head yet.
+There is no direct speedometer signal. We will not infer fake km/h. Depth
+Anything V2 Small and RAFT Small will generate offline, confidence-masked
+relative-geometry and motion targets. The RGB policy learns those concepts via
+auxiliary heads but will not run either teacher during inference.
 
-The present CNN+GRU is a suitable compute baseline, not a proven final architecture. In particular, its original global average pooling discarded road geometry, its ten-step output trained only step zero, and its unused auxiliary heads did not improve learning. The v3 suite therefore tests coarse spatial pooling, compact recurrent state, temporal density, minimap value, and reliance on previous actions before a larger architecture is considered. This follows the empirical spirit of [PilotNet](https://arxiv.org/abs/1604.07316) and [ChauffeurNet](https://arxiv.org/abs/1812.03079), while postponing transformer fusion such as [TransFuser](https://arxiv.org/abs/2104.09224) until the data and ablations justify its cost.
+The present CNN+GRU is a suitable compute baseline, not a proven final architecture. Its original global average pooling discarded road geometry, its ten-step output trained only step zero, and its auxiliary heads are unsupervised. The next experiment replaces only the scene encoder with frozen DINOv3 spatial features; it is a controlled foundation-model test, not a switch to a larger generic transformer or world model.
 
 ## Recorder
 
@@ -158,13 +179,33 @@ cd /Users/josefjara/Documents/projekty/wd2-controller-gate
 python3.12 -m venv .venv
 source .venv/bin/activate
 python -m pip install --upgrade pip
-python -m pip install -e '.[dev,vision,export]'
+python -m pip install -e '.[dev,vision,export,foundation]'
 ```
 
 PyTorch uses the MPS backend on Apple Silicon when available; the trainer selects it automatically. Confirm it before a long run:
 
 ```sh
 python -c 'import torch; print(torch.backends.mps.is_available())'
+```
+
+## Foundation-model preparation
+
+The DINOv3 policy uses a gated Hugging Face checkpoint. Accept its terms on the
+model page once, authenticate locally, then download the three approved assets.
+Depth Anything and RAFT are cached now for future offline teacher work but are
+not inputs to the first policy run.
+
+```sh
+.venv/bin/hf auth login
+./scripts/prepare_perception_models.sh
+PYTHONPATH=src .venv/bin/python scripts/verify_foundation_models.py
+```
+
+The first new training run is intentionally not started by the preparation
+command. After the cache verifies, run:
+
+```sh
+./scripts/run_v9_dinov3_foundation.sh
 ```
 
 ## Dataset workflow
@@ -191,7 +232,12 @@ For the first usable dataset, collect at least two hours of clean, tagged drivin
 
 ## Train and shadow replay
 
-The baseline uses a small custom mobile-style encoder to avoid a fragile dependency on a particular pretrained network. It receives the complete scene plus a dedicated lower-left minimap crop (`0–16 %` of frame width, `67–100 %` of frame height). It is an architecture baseline, not the final quality model.
+The custom mobile-style encoder remains the reproducible baseline. The first
+new policy family will use frozen DINOv3 ConvNeXt Tiny scene features while
+keeping the same causal data split and replay contract. The lower-left minimap
+crop (`0–16 %` of frame width, `67–100 %` of frame height) is retained, but its
+future role is an explicit route command rather than an unvalidated direct
+steering shortcut.
 
 ```sh
 source .venv/bin/activate
@@ -243,12 +289,15 @@ and three confirmation seeds. The winning `denser_history` recipe is frozen as
 the current V3 candidate; do not reopen the old V2 benchmark to choose another
 recipe.
 
-The hypotheses, gates, runtime estimate, and post-v3 architecture milestones are documented in [`docs/V3_EXPERIMENT_PLAN.md`](docs/V3_EXPERIMENT_PLAN.md).
+The V3 experiment plan is historical evidence. The current foundation-policy
+plan supersedes its forward-looking milestones; see
+[`docs/ROADMAP_2026-07-26.md`](docs/ROADMAP_2026-07-26.md).
 
-The future recorder-only Human-Gated DAgger intervention and clean-replay
-design is prepared in [`docs/INTERVENTION_REPLAY_PIPELINE.md`](docs/INTERVENTION_REPLAY_PIPELINE.md).
-Its state machine, simulator and manifest tooling are available, but it is not
-connected to the Swift recorder and adds no intervention-specific game control.
+The future Human-Gated DAgger intervention and clean-replay design is prepared
+in [`docs/INTERVENTION_REPLAY_PIPELINE.md`](docs/INTERVENTION_REPLAY_PIPELINE.md).
+Its state machine, simulator, passive sidecar/merger and manifest tooling are
+available but deferred until the foundation-policy and route-command gates pass;
+it adds no intervention-specific game control.
 
 1. balancing: natural distribution, square-root weights, effective-number weights, mild sampling, and a weak combination;
 2. target labels: event-aware pulses versus captured held states;
@@ -353,25 +402,32 @@ Each model must pass all earlier gates before moving forward:
 2. **Data gate:** session-level train/validation/test split; no leakage; action distributions reported.
 3. **Open-loop gate:** beat majority and repeat-last-action baselines on balanced steering F1, action-onset timing, and calibration—not merely raw accuracy.
 4. **Shadow gate:** stable 20 Hz local inference, p95 local latency below 50 ms, sensible confidence on menus and unusual scenes.
-5. **Closed-loop gate:** only after GuardNet and an executor exist; manual takeover has priority and releases every key within 100 ms.
-6. **Release gate:** fixed unseen-route matrix, route completion, collision/intervention rate, invalid-screen false actions, and regression suite all improve together.
+5. **Bounded human-gated gate:** focus/freshness checks, ActionGate, manual takeover and releases within 100 ms; this follows a safe offline candidate and explicit user authorization.
+6. **Extended-operation gate:** an independent GuardNet, fixed unseen-route matrix, route completion, collision/intervention rate, invalid-screen false actions, and regression suite all improve together.
 
 ## Immediate next work
 
 1. Keep the P0 baseline reproducible: standard tests/lint/config contract are
    green; stale and completed runs are listed in
    [`docs/EXPERIMENT_REGISTRY.md`](docs/EXPERIMENT_REGISTRY.md).
-2. Run only the bounded causal screen-context probe: 1–2 seconds of screen
-   context, minimap masked, no action history and no future frames.
-3. Compare single-frame, temporal pooling/TCN and temporal-shuffle baselines
-   with grouped holdout, onset metrics, calibration and worst-group results.
-4. Stop the route-conditioned controller branch if the probe fails; do not
-   enlarge the model or reopen consumed holdouts. Live harness stays disabled.
+2. Implement the frozen DINOv3 ConvNeXt Tiny action-only policy and compare it
+   against V8 using the existing grouped development split and `gated_self`.
+3. Add Depth Anything or RAFT only after a passing DINO baseline, one
+   confidence-masked auxiliary target family at a time.
+4. Keep the route/screen selector offline and abstaining. The route-state
+   extractor must prove its own grouped feature quality before becoming a
+   high-level command.
+5. Do not reopen consumed holdouts, add a world model, or start unattended live
+   control. GuardNet is intentionally deferred from the current phase.
 
 ## Safety boundary
 
 This repository includes a constrained, opt-in 30-second live test harness; it
-is not unattended driving. The current V3 candidate is not authorized to use
-it. Any future activation must remain bounded by focus checks, ActionGate,
-manual takeover and automatic key release after the development, GuardNet and
-shadow gates above have demonstrably passed.
+is not unattended driving. F8 enters persistent human-only takeover mode and
+releases all synthetic keys; F10 is the separate explicit AI-resume command,
+which clears temporal history and waits for a fresh context. The current V3
+candidate is not authorized to use it. Any future activation must remain
+bounded by focus checks, ActionGate, manual takeover and automatic key release
+after the offline and bounded human-gated gates above have demonstrably passed.
+GuardNet is required before extended or unattended operation, not before the
+manually supervised research mode.

@@ -1,5 +1,8 @@
 # Frame oracle and anticipation protocol
 
+> Historical protocol, updated 2026-07-24: the future-frame oracle is complete
+> and negative. It is non-deployable evidence, not a current experiment.
+
 Status: **complete, negative diagnostic**. The full result is in
 [`artifacts/experiments/v4-frame-oracle-final/REPORT.md`](../artifacts/experiments/v4-frame-oracle-final/REPORT.md).
 It uses the V4 development split only; the consumed release holdout remains

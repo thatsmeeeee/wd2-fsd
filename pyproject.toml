@@ -20,6 +20,7 @@ dev = ["pytest>=8.0", "ruff>=0.8"]
 vision = ["opencv-python>=4.10"]
 export = ["coremltools>=8.0"]
 live = ["pyobjc-framework-Cocoa>=10.3", "pyobjc-framework-Quartz>=10.3"]
+foundation = ["huggingface_hub>=0.30", "transformers>=4.45"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

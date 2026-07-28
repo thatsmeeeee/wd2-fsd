@@ -41,6 +41,21 @@ candidates. Duplicate candidates are an audit signal, not a claim that a
 low-motion driving state is invalid; future GuardNet work must distinguish a
 technical stream duplicate from valid stopping/traffic states.
 
+## Planned offline teacher derivatives
+
+The foundation-policy plan may create derived, versioned pseudo-label sidecars
+for the existing RGB corpus. Depth Anything V2 Small produces relative geometry
+targets and RAFT Small produces motion targets; neither output is an inference
+input or a substitute for game telemetry. Teacher-derived targets must record
+their model revision, input transform, checksum, ROI/confidence mask and source
+frame IDs. They are generated separately for each source session and remain in
+the same `split_group_id` as that session.
+
+Before a teacher target can supervise policy training, its output must pass a
+small stratified WD2 visual audit. The policy receives only causal RGB history
+and a route command at runtime; teacher outputs are auxiliary training targets
+only. See [`ROADMAP_2026-07-26.md`](ROADMAP_2026-07-26.md).
+
 ## Evaluation holdouts
 
 | Holdout | State | Use |

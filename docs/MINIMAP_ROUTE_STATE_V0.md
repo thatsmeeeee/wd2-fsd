@@ -1,8 +1,11 @@
 # Minimap `route_state_v0` — rejected anchor hypothesis
 
+> Historical audit, updated 2026-07-24: V0 is not a promoted controller
+> feature. The current route/screen gate is explicit, offline and abstaining.
+
 ## Purpose
 
-`route_state_v0` was the next bounded step after the successful route-mask
+`route_state_v0` was a bounded historical step after the successful route-mask
 feature-quality probe. It tested whether the active cyan route could be ordered
 from a fixed, vehicle-relative minimap anchor at normalised coordinate
 `(0.50, 0.75)`. From the anchor it attempted to emit
@@ -32,7 +35,7 @@ using this output, and do not feed it to V6. The failure is geometric anchoring,
 not evidence that the minimap route has no predictive value; the earlier mask
 probe remains valid.
 
-The next bounded task is a **player-marker observability/calibration audit**:
+The historical follow-up task was a **player-marker observability/calibration audit**:
 
 1. identify the actual player/vehicle marker in minimap pixels across HUD and
    lighting variants;

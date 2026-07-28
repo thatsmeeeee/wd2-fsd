@@ -63,6 +63,7 @@ class FrameSample:
     window_valid: bool = True
     visual_hash: str | None = None
     duplicate_candidate: bool = False
+    observation: dict[str, object] | None = None
 
     def label(
         self, takeover_ns: int | None = None, relative_file: str | None = None
@@ -99,12 +100,17 @@ class RingBuffer:
 
 class ScenarioStore:
     def __init__(
-        self, root: Path, session_id: str, scenario_id: str, pre_takeover_seconds: int
+        self,
+        root: Path,
+        session_id: str,
+        scenario_id: str,
+        pre_takeover_seconds: int,
+        metadata: dict[str, object] | None = None,
     ) -> None:
         self.path = root / scenario_id
         self.path.mkdir(parents=True, exist_ok=False)
         self.scenario = {
-            "schema_version": 1,
+            "schema_version": 2,
             "scenario_id": scenario_id,
             "session_id": session_id,
             "status": ScenarioStatus.RECORDING.value,
@@ -113,7 +119,12 @@ class ScenarioStore:
             "training_eligible": True,
             "reason": None,
             "sections": {"bad_attempt": False, "recovery_reset": False, "clean_replay": False},
+            "repeat_mistake": False,
+            "repeat_mistake_count": 0,
+            "timing_profile": None,
         }
+        if metadata:
+            self.scenario["collection_metadata"] = dict(metadata)
         self.write_scenario()
 
     def write_scenario(self) -> None:
@@ -153,8 +164,61 @@ class ScenarioStore:
         self.scenario["reason"] = reason or self.scenario["reason"]
         if status is not ScenarioStatus.COMPLETED:
             self.scenario["training_eligible"] = False
+        if status is ScenarioStatus.COMPLETED:
+            self.scenario["timing_profile"] = derive_timing_profile(self.path)
         self.scenario["finalized_at_monotonic_ns"] = timestamp_ns
         self.write_scenario()
+
+    def mark_repeat_mistake(self, timestamp_ns: int) -> bool:
+        """Record one human marker; it never changes eligibility or a model."""
+        if self.scenario["repeat_mistake_count"]:
+            return False
+        self.scenario["repeat_mistake"] = True
+        self.scenario["repeat_mistake_count"] = 1
+        self.scenario["repeat_mistake_at_monotonic_ns"] = timestamp_ns
+        self.event("repeat_mistake", "F6", timestamp_ns)
+        self.write_scenario()
+        return True
+
+
+def _read_labels(path: Path) -> list[dict[str, object]]:
+    labels_path = path / "labels.jsonl"
+    if not labels_path.exists():
+        return []
+    return [json.loads(line) for line in labels_path.read_text(encoding="utf-8").splitlines() if line]
+
+
+def derive_timing_profile(scenario_path: Path, early_threshold_ms: float = 1000.0) -> dict[str, object]:
+    """Describe observable takeover timing without asserting why it happened."""
+    bad = _read_labels(scenario_path / "bad_attempt")
+    human = [
+        row for section in ("recovery_reset", "clean_replay")
+        for row in _read_labels(scenario_path / section)
+        if row.get("action_source") == "physical_human"
+    ]
+    if not bad or not human:
+        return {"label": "unknown", "basis": "insufficient_recorded_control_timing"}
+    takeover_ns = bad[0].get("time_to_takeover_ms")
+    first_human_ts = human[0].get("timestamp_ns")
+    first_human_delay = None
+    if isinstance(takeover_ns, (int, float)) and isinstance(first_human_ts, (int, float)):
+        # time_to_takeover_ms is measured from each bad frame; recover the
+        # takeover timestamp from the last pre-takeover frame.
+        last_bad_ts = bad[-1].get("timestamp_ns")
+        last_lead_ms = bad[-1].get("time_to_takeover_ms")
+        if isinstance(last_bad_ts, (int, float)) and isinstance(last_lead_ms, (int, float)):
+            takeover_at = last_bad_ts + last_lead_ms * 1_000_000
+            first_human_delay = (first_human_ts - takeover_at) / 1_000_000
+    if first_human_delay is None:
+        return {"label": "unknown", "basis": "missing_monotonic_timestamps"}
+    return {
+        "label": "early_preventive_candidate" if first_human_delay <= early_threshold_ms else "late_recovery_candidate",
+        "basis": "first_human_control_delay_only",
+        "first_human_control_delay_ms": first_human_delay,
+        "early_threshold_ms": early_threshold_ms,
+        "last_model_action": bad[-1].get("model_action") or bad[-1].get("action"),
+        "first_human_action": human[0].get("action"),
+    }
 
 
 class InterventionController:
@@ -166,12 +230,14 @@ class InterventionController:
         session_id: str,
         executor: Executor | None = None,
         pre_takeover_seconds: int = 8,
+        metadata: dict[str, object] | None = None,
     ) -> None:
         self.root, self.session_id = root, session_id
         self.executor = executor or NoOpExecutor()
         self.state = ControlState.AI_ACTIVE
         self.buffer = RingBuffer(seconds=pre_takeover_seconds)
         self.pre_takeover_seconds = pre_takeover_seconds
+        self.metadata = metadata or {}
         self.store: ScenarioStore | None = None
         self.takeover_ns: int | None = None
         self.invalid_events: list[str] = []
@@ -188,7 +254,11 @@ class InterventionController:
         if self.state is ControlState.AI_ACTIVE:
             scenario_id = f"scenario_{uuid.uuid4().hex}"
             self.store = ScenarioStore(
-                self.root, self.session_id, scenario_id, self.pre_takeover_seconds
+                self.root,
+                self.session_id,
+                scenario_id,
+                self.pre_takeover_seconds,
+                metadata=self.metadata,
             )
             self.takeover_ns = timestamp_ns
             self.store.scenario["takeover_at_monotonic_ns"] = timestamp_ns
@@ -228,6 +298,13 @@ class InterventionController:
         self.executor.release_all_actions()
         self.executor.enter_human_mode()
         self.state = ControlState.HUMAN_ONLY
+
+    def repeat_mistake(self, timestamp_ns: int) -> bool:
+        """Attach the optional one-action recurrence marker to this scenario."""
+        if not self.store or self.state not in {ControlState.HUMAN_RECOVERY, ControlState.CLEAN_REPLAY}:
+            self.invalid_events.append("repeat_mistake")
+            return False
+        return self.store.mark_repeat_mistake(timestamp_ns)
 
     @staticmethod
     def recover_interrupted(root: Path) -> list[Path]:

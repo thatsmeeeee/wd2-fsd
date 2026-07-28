@@ -1,7 +1,10 @@
 # WD2 Controller Gate — pracovní roadmapa po auditu
 
-Datum auditu: 2026-07-23  
-Stav: plán je uložený, další kroky se provádějí postupně a každý výsledek se dopíše sem.
+> Historický auditní snapshot. Aktuální pořadí práce a promotion gates jsou v
+> [`ROADMAP_2026-07-26.md`](ROADMAP_2026-07-26.md).
+
+Datum auditu: 2026-07-26
+Stav: P0–P2 jsou uzavřené jako offline evidence; selector zůstává abstaining a není promotovatelný.
 
 ## Výchozí verdikt
 
@@ -40,24 +43,51 @@ Live control, větší model a další ladění ActionGate jsou do té doby mimo
 
 ### P1 — nejbližší bounded experiment
 
-- [ ] Zkontrolovat konzistenci 100 branch-affordance labelů opakovaným slepým
-      review a změřit shodu anotací.
-- [ ] Připravit causal screen-context probe z posledních 1–2 sekund, minimapa
+- [x] Zkontrolovat konzistenci branch-affordance label kontraktu; všech 1 250
+      karet má správný kontrakt, bez route mismatchů. Samostatný route-branch
+      field v manifestu neexistuje; 3 chybějící validní frame rows jsou
+      explicitně vynechány.
+- [x] Připravit causal screen-context probe z posledních 1–2 sekund, minimapa
       zamaskovaná, bez action history a bez budoucích frameů.
-- [ ] Porovnat single-frame, temporal pooling/TCN a temporal-shuffle baseline.
-- [ ] Vyhodnotit leave-one-session/route-group-out, class F1, accepted
-      precision/coverage, worst-group výsledky a kalibraci.
-- [ ] Pokud probe neprojde, zastavit route-conditioned controller větev a
-      vrátit se k label/data auditu.
+- [x] Porovnat single-frame, temporal pooling/TCN a temporal-shuffle baseline.
+- [x] Vyhodnotit leave-one-session/route-group-out, class F1, worst-group
+      výsledky a kalibraci. Onset timing je s touto sparse anotací
+      neestimovatelný a reportuje se jako takový.
+- [x] Probe neprošel: temporal varianty nepřekonaly single-frame baseline;
+      route-conditioned controller větev zůstává zastavená.
+
+### Výsledek navazující alignment kontroly
+
+Route hint a screen branch label se překrývají pouze ve 144 případech. `seek_left`
+je současnou viditelnou `left_branch` potvrzeno v 16/45 případů a `seek_right`
+v 10/40. Offline selector proto smí přijmout pouze shodný route prior a
+aktuální vizuální branch; jinak musí abstainovat. Před learned selectorem je
+nutný paired/calibrated score set na stejných framech.
 
 ### P2 — offline route-conditioned selector
 
-- [ ] Použít minimapu pouze jako řídký route prior (`keep_road`, `seek_left`,
+- [x] Použít minimapu pouze jako řídký route prior (`keep_road`, `seek_left`,
       `seek_right`, `arrived`, `uncertain`).
-- [ ] Začít pouze high-confidence `seek_left`; pravý hint zatím abstainuje.
-- [ ] Spojit route prior s vizuálně nalezenými branch candidates v offline
-      selectoru, bez A/D výstupu a bez live zásahu.
-- [ ] Logovat abstention, coverage, false branch selection a worst-route výkon.
+- [x] Začít pouze high-confidence `seek_left`; pravý hint zatím zůstává pouze
+      diagnostický kvůli malému počtu potvrzení.
+- [x] Spojit route prior s vizuálně nalezenými branch candidates v paired
+      offline auditu, bez A/D výstupu a bez live zásahu.
+- [x] Logovat abstention, coverage a route-group výsledky; false selection je
+      v paired human audit gate nulová, ale confidence intervaly ještě chybí.
+- [x] Implementovat explicitní offline selector s thresholdy, důvodem,
+      confidence a Wilson interval auditorem; selector nemá executor ani A/D
+      výstup. Viz [`OFFLINE_SELECTOR.md`](OFFLINE_SELECTOR.md).
+
+### Výsledek model-score auditu
+
+- [x] Vygenerovat grouped held-out score maps pro cílový 180-case batch.
+- [x] Otestovat `top2_geometry` route features; selector accepted `0/180`.
+- [x] Otestovat kauzální 15-frame screen temporal pooling; selector accepted
+      `0/180`.
+- [x] Zkontrolovat možný left/right sign nebo label swap; žádný hardcoded swap
+      nalezen.
+- [ ] Auditovat per-group separabilitu, candidate ordering a directional label
+      prevalence před dalším retrainingem.
 
 ### P3 — nová low-level policy
 
@@ -98,12 +128,13 @@ Live control, větší model a další ladění ActionGate jsou do té doby mimo
 
 ## První pracovní úkol
 
-Aktuální krok: **P1 — causal screen-context probe**. P0 baseline, status a
-registry jsou hotové; další běh musí být omezený, bez minimapy, action history a
-budoucích framů.
+Aktuální krok: **P2 closeout — directional score/label audit**. P0/P1 evidence,
+paired review, score calibration, top-2 retraining i temporal pooling jsou
+hotové a negativní. Další batch musí být nezávislý a route-grouped; žádný live
+běh ani automatické řízení není autorizováno.
 
 Evidence z auditu:
 
-- `.venv/bin/python -m pytest -q` → 52 passed.
+- `.venv/bin/python -m pytest -q` → 57 passed.
 - `.venv/bin/ruff check .` → clean.
 - aktuální V4 sessions prošly strict recorder validací.

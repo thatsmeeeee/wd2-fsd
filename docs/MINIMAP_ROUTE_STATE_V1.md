@@ -1,5 +1,8 @@
 # Minimap `route_state_v1` — endpoint-nearest-centre vehicle proxy
 
+> Historical audit, updated 2026-07-24: V1 remains an intent cue only. It is
+> not directly connected to A/D output or live control.
+
 ## Hypothesis
 
 The active cyan route often starts or ends near the minimap centre. Rather than

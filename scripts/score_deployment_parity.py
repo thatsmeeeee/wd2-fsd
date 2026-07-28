@@ -64,6 +64,8 @@ def score(rows: list[dict], action_key: str) -> dict:
         fn = sum(a and not b for a, b in zip(actual, predicted))
         return 0.0 if 2 * tp + fp + fn == 0 else 2 * tp / (2 * tp + fp + fn)
     transition_truth, transition_prediction = [], []
+    event_truth = {"steer_onset": [], "steer_release": [], "brake_onset": []}
+    event_prediction = {"steer_onset": [], "steer_release": [], "brake_onset": []}
     run_lengths, disagreement_runs = [], []
     prediction_switches = 0
     target_switches = 0
@@ -71,6 +73,8 @@ def score(rows: list[dict], action_key: str) -> dict:
     for segment in session_segments(rows):
         segment_truth = [int(row["target_action"]["steer"]) for row in segment]
         segment_prediction = [int(row[action_key]["steer"]) for row in segment]
+        segment_brake_truth = [int(bool(row["target_action"]["brake_reverse"])) for row in segment]
+        segment_brake_prediction = [int(bool(row[action_key]["brake_reverse"])) for row in segment]
         segment_truth_transitions = [
             int(current != previous) for previous, current in zip(segment_truth, segment_truth[1:])
         ]
@@ -80,6 +84,16 @@ def score(rows: list[dict], action_key: str) -> dict:
         ]
         transition_truth.extend(segment_truth_transitions)
         transition_prediction.extend(segment_prediction_transitions)
+        for previous, current in zip(segment_truth, segment_truth[1:]):
+            event_truth["steer_onset"].append(int(previous == 0 and current != 0))
+            event_truth["steer_release"].append(int(previous != 0 and current == 0))
+        for previous, current in zip(segment_prediction, segment_prediction[1:]):
+            event_prediction["steer_onset"].append(int(previous == 0 and current != 0))
+            event_prediction["steer_release"].append(int(previous != 0 and current == 0))
+        for previous, current in zip(segment_brake_truth, segment_brake_truth[1:]):
+            event_truth["brake_onset"].append(int(not previous and current))
+        for previous, current in zip(segment_brake_prediction, segment_brake_prediction[1:]):
+            event_prediction["brake_onset"].append(int(not previous and current))
         target_switches += sum(segment_truth_transitions)
         prediction_switches += sum(segment_prediction_transitions)
         elapsed_minutes += max(
@@ -107,6 +121,10 @@ def score(rows: list[dict], action_key: str) -> dict:
         if disagreement:
             disagreement_runs.append(disagreement)
 
+    event_f1 = {
+        name: binary_f1(event_truth[name], event_prediction[name])
+        for name in event_truth
+    }
     result = {
         "ticks": len(rows),
         "steer_macro_f1": macro_f1(truth, prediction),
@@ -119,6 +137,9 @@ def score(rows: list[dict], action_key: str) -> dict:
             target == 0 and predicted != 0 for target, predicted in zip(truth, prediction)
         ),
         "brake_f1": binary_f1(brake_truth, brake_prediction),
+        "steer_onset_f1": event_f1["steer_onset"],
+        "steer_release_f1": event_f1["steer_release"],
+        "brake_onset_f1": event_f1["brake_onset"],
         "steer_transition_f1_exact_tick": binary_f1(transition_truth, transition_prediction),
         "action_switches_per_minute": prediction_switches / elapsed_minutes,
         "target_action_switches_per_minute": target_switches / elapsed_minutes,
@@ -183,11 +204,41 @@ def score(rows: list[dict], action_key: str) -> dict:
     return result
 
 
+def gate_decision(metrics: dict, args: argparse.Namespace) -> dict:
+    """Apply a development-only safety screen; this never authorizes live control."""
+    overall = metrics["overall"]
+    checks = {
+        "nondegenerate_neutral_rate": overall["action_distribution"]["neutral_rate"]
+        <= args.max_neutral_rate,
+        "brake_behavior": overall["brake_f1"] >= args.min_brake_f1,
+        "steer_onset_behavior": overall["steer_onset_f1"] >= args.min_steer_onset_f1,
+        "false_turn_bound": overall["false_turn_rate_on_straight"] <= args.max_false_turn_rate,
+        "beats_persistence": overall["gain_over_persistence"] >= args.min_gain_over_persistence,
+    }
+    return {
+        "status": "pass" if all(checks.values()) else "reject",
+        "checks": checks,
+        "thresholds": {
+            "max_neutral_rate": args.max_neutral_rate,
+            "min_brake_f1": args.min_brake_f1,
+            "min_steer_onset_f1": args.min_steer_onset_f1,
+            "max_false_turn_rate": args.max_false_turn_rate,
+            "min_gain_over_persistence": args.min_gain_over_persistence,
+        },
+        "scope": "development offline diagnostic only; never a live-control authorization",
+    }
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("log", type=Path)
     parser.add_argument("--action", choices=("raw_action", "post_gate_action"), default="post_gate_action")
     parser.add_argument("--output", type=Path)
+    parser.add_argument("--max-neutral-rate", type=float, default=0.98)
+    parser.add_argument("--min-brake-f1", type=float, default=0.05)
+    parser.add_argument("--min-steer-onset-f1", type=float, default=0.05)
+    parser.add_argument("--max-false-turn-rate", type=float, default=0.25)
+    parser.add_argument("--min-gain-over-persistence", type=float, default=0.0)
     args = parser.parse_args()
     rows = [json.loads(line) for line in args.log.read_text(encoding="utf-8").splitlines() if line]
     if not rows:
@@ -208,6 +259,7 @@ def main() -> None:
         "per_session": {key: score(value, args.action) for key, value in sorted(by_session.items())},
         "per_split_group": {key: score(value, args.action) for key, value in sorted(by_group.items())},
     }
+    result["offline_gate"] = gate_decision(result, args)
     summary_path = args.log.with_suffix(".summary.json")
     if summary_path.exists():
         result["replay_coverage"] = json.loads(summary_path.read_text(encoding="utf-8"))

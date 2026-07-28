@@ -1,5 +1,9 @@
 # Minimap route-intent feature-quality probe
 
+> Historical evidence, updated 2026-07-24: route intent remains an offline
+> high-level prior only. Current selector work requires same-frame screen-branch
+> confirmation and abstention; it does not authorize steering.
+
 ## Question
 
 After V5 action chunks did not improve over V4, determine whether the active
@@ -52,7 +56,7 @@ Raw result: `artifacts/audits/v6-minimap-route-intent-probe/results.json`.
 The route-intent branch is now justified. Do **not** attach the probe argmax to
 the keyboard and do not start a long V6 run yet.
 
-The next bounded engineering task is a causal `route_state_v0` extractor:
+The historical bounded engineering task was a causal `route_state_v0` extractor:
 
 1. retain route-mask coverage/confidence;
 2. identify the vehicle-relative start of the active route and order its

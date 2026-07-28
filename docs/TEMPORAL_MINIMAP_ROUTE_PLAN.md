@@ -1,5 +1,11 @@
 # Temporal minimap route-veto: rozhodnutí a plán
 
+> Historical route-hint plan. The selector branch did not produce a measurable
+> directional repair and is not the current controller work. Its safe insight
+> remains: minimap state is a high-level intent cue, never a direct steering
+> command. The current foundation-policy plan is
+> [`ROADMAP_2026-07-26.md`](ROADMAP_2026-07-26.md).
+
 ## Architektonická změna po human auditu
 
 Frame-level route steering veto je nahrazeno směrem **vision-first,
@@ -274,3 +280,23 @@ který může zachytit stabilní otevírání silnice a větví. Route hint zůs
 konzervativní aktivace hledání vlevo/vpravo; temporal vision musí větev
 potvrdit. Report:
 `artifacts/audits/v6-temporal-minimap-route/screen-branch-affordance-frozen-imagenet-all-sessions.json`.
+
+## Aktuální stav po screen-context, paired a score auditu (2026-07-26)
+
+Kauzální 2s probe je dokončený. Single-frame zůstal lepší než temporal
+pooling/TCN; temporal-shuffle byl srovnatelný. Temporal vision proto není
+potvrzovací controller input.
+
+Route prior a screen branch byly následně označeny na stejných `case_id`:
+
+- random natural-prevalence batch: gate coverage 2 % (3/150);
+- geometry-stratified batch: coverage 9,7 % (29/300);
+- left confirmation: 27/31 (87,1 %);
+- right confirmation: 2/2, nedostatečný vzorek.
+
+Aktuální offline kontrakt je strict confirmation gate: route prior smí projít
+jen při shodné aktuální screen branch, jinak abstain. Model-score audit na
+targeted-right batchi přijal `0/180` případů pro `top2_geometry` i kauzální
+15-frame pooling. Není to live evidence a neposílá A/D. Nebyl nalezen žádný
+hardcoded left/right swap; další práce je audit separability a label prevalence,
+ne další threshold tuning.

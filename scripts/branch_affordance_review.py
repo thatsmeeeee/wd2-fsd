@@ -96,6 +96,8 @@ def seed_neighborhoods(manifest_rows: list[dict], hint_labels: list[dict]) -> li
 
 
 def spaced_take(candidates: list[dict], count: int, rng: random.Random, selected: list[dict]) -> list[dict]:
+    if count <= 0:
+        return []
     candidates = list({f"{row['session_id']}:{row['frame_id']}": row for row in candidates}.values())
     rng.shuffle(candidates)
     result = []
@@ -119,10 +121,15 @@ def spaced_take(candidates: list[dict], count: int, rng: random.Random, selected
     raise ValueError(f"could select only {len(result)} of {count} candidates")
 
 
-def balanced_sample(manifest_rows: list[dict], hints: list[dict], *, count: int, seed: int) -> list[dict]:
+def balanced_sample(
+    manifest_rows: list[dict], hints: list[dict], *, count: int, seed: int,
+    excluded_case_ids: set[str] | None = None,
+) -> list[dict]:
     rng = random.Random(seed)
     routes = sorted({row["route_id"] for row in manifest_rows})
     per_route, extra_cases = divmod(count, len(routes))
+    excluded_case_ids = excluded_case_ids or set()
+    manifest_rows = [row for row in manifest_rows if f"{row['session_id']}:{row['frame_id']}" not in excluded_case_ids]
     seed_rows = seed_neighborhoods(manifest_rows, hints)
     selected = []
     for route_index, route in enumerate(routes):
@@ -136,18 +143,54 @@ def balanced_sample(manifest_rows: list[dict], hints: list[dict], *, count: int,
     return selected
 
 
-def build_queue(manifest: Path, hint_labels: list[Path], queue_path: Path, *, count: int, seed: int) -> list[dict]:
+def build_queue(
+    manifest: Path, hint_labels: list[Path], queue_path: Path, *, count: int, seed: int,
+    context_steps: int, excluded_case_ids: set[str],
+) -> list[dict]:
     manifest_rows = [row for row in read_jsonl(manifest) if row.get("valid", True)]
     hints = [label for path in hint_labels for label in read_jsonl(path)]
-    selected = balanced_sample(manifest_rows, hints, count=count, seed=seed)
+    by_session = collections.defaultdict(list)
+    for row in manifest_rows:
+        by_session[row["session_id"]].append(row)
+    for rows in by_session.values():
+        rows.sort(key=lambda row: int(row["frame_id"]))
+    if context_steps > 1:
+        eligible = []
+        for row in manifest_rows:
+            rows = by_session[row["session_id"]]
+            end = next(i for i, candidate in enumerate(rows) if candidate["frame_id"] == row["frame_id"])
+            context = rows[max(0, end - context_steps + 1):end + 1]
+            if len(context) == context_steps and all(
+                int(next_row["frame_id"]) == int(previous["frame_id"]) + 1
+                for previous, next_row in zip(context, context[1:])
+            ):
+                eligible.append(row)
+        manifest_rows = eligible
+    selected = balanced_sample(
+        manifest_rows, hints, count=count, seed=seed, excluded_case_ids=excluded_case_ids
+    )
     asset_dir = queue_path.parent / f"{queue_path.stem}-cards"
     cases = []
     for index, row in enumerate(selected, start=1):
+        session_rows = by_session[row["session_id"]]
+        end = next(i for i, candidate in enumerate(session_rows) if candidate["frame_id"] == row["frame_id"])
+        context = session_rows[max(0, end - context_steps + 1):end + 1]
+        if len(context) < context_steps:
+            continue
+        tile_width, tile_height = 256, 144
+        columns = 5
+        montage = Image.new("RGB", (columns * tile_width, ((context_steps + columns - 1) // columns) * tile_height), "black")
+        for frame_index, frame in enumerate(context):
+            with Image.open(frame["absolute_file"]) as image:
+                tile = mask_minimap(image).resize((tile_width, tile_height), Image.Resampling.BILINEAR)
+            draw = ImageDraw.Draw(tile)
+            color = "red" if frame_index == len(context) - 1 else "white"
+            draw.rectangle((1, 1, tile_width - 2, tile_height - 2), outline=color, width=4 if frame_index == len(context) - 1 else 1)
+            draw.text((6, 6), f"-{len(context) - 1 - frame_index}", fill=color)
+            montage.paste(tile, ((frame_index % columns) * tile_width, (frame_index // columns) * tile_height))
         card_path = asset_dir / f"{index:03d}.jpg"
-        with Image.open(row["absolute_file"]) as image:
-            screen = mask_minimap(image).resize((1024, 576), Image.Resampling.LANCZOS)
         card_path.parent.mkdir(parents=True, exist_ok=True)
-        screen.save(card_path, quality=90, optimize=True)
+        montage.save(card_path, quality=90, optimize=True)
         cases.append(
             {
                 "case_id": f"{row['session_id']}:{row['frame_id']}",
@@ -155,6 +198,9 @@ def build_queue(manifest: Path, hint_labels: list[Path], queue_path: Path, *, co
                 "route_id": row["route_id"],
                 "frame_id": row["frame_id"],
                 "observation_timestamp_ns": row["observation_timestamp_ns"],
+                "context_steps": context_steps,
+                "context_frame_ids": [frame["frame_id"] for frame in context],
+                "input_contract": "causal past frames only; minimap masked; no actions or future frames",
                 "card": str(card_path.resolve()),
             }
         )
@@ -188,6 +234,9 @@ def append_answer(path: Path, case: dict, answer: str) -> None:
         "route_id": case["route_id"],
         "frame_id": case["frame_id"],
         "observation_timestamp_ns": case["observation_timestamp_ns"],
+        "context_steps": case.get("context_steps", 1),
+        "context_frame_ids": case.get("context_frame_ids", [case["frame_id"]]),
+        "input_contract": case.get("input_contract", "current screen only; minimap masked; no actions or future frames"),
         "human_branch_affordance": answer,
         "label_contract": "screen_only_branch_affordance_v1",
         "answered_at_utc": datetime.now(timezone.utc).isoformat(),
@@ -271,13 +320,26 @@ def main() -> None:
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--count", type=int, default=500)
     parser.add_argument("--seed", type=int, default=509)
+    parser.add_argument("--context-steps", type=int, default=1, help="Causal frames shown per card; 15 is 2 seconds at 7.5 Hz.")
+    parser.add_argument("--exclude-labels", type=Path, action="append", default=[])
     parser.add_argument("--prepare-only", action="store_true")
     args = parser.parse_args()
     queue_path = args.output.with_suffix(".queue.json")
     if queue_path.exists():
         cases = json.loads(queue_path.read_text(encoding="utf-8"))["cases"]
     else:
-        cases = build_queue(args.manifest, args.hint_labels, queue_path, count=args.count, seed=args.seed)
+        excluded = {
+            row["case_id"] for path in args.exclude_labels for row in read_jsonl(path)
+        }
+        cases = build_queue(
+            args.manifest,
+            args.hint_labels,
+            queue_path,
+            count=args.count,
+            seed=args.seed,
+            context_steps=args.context_steps,
+            excluded_case_ids=excluded,
+        )
     completed = {row["case_id"] for row in read_jsonl(args.output)} if args.output.exists() else set()
     remaining = [case for case in cases if case["case_id"] not in completed]
     print(json.dumps({"queue": str(queue_path), "cases": len(cases), "remaining": len(remaining)}))

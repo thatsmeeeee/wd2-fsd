@@ -34,3 +34,13 @@ train:
   steer_balance: {mode: none}
   pedal_balance: {mode: none}
   sampling: {turn_multiplier: 1.0, brake_multiplier: 1.0}
+  checkpoint_selection:
+    mode: safety_v1
+    weights:
+      steer_macro_f1: 1.0
+      steer_onset_f1: 0.25
+      steer_release_f1: 0.15
+      brake_f1: 0.20
+      brake_onset_f1: 0.25
+      false_turn_rate: -0.25
+      neutral_rate: -0.10

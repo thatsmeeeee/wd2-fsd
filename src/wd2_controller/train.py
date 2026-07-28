@@ -44,6 +44,55 @@ def macro_f1(truth: list[int], prediction: list[int], labels: list[int]) -> floa
     return sum(scores) / len(scores)
 
 
+def binary_f1(truth: list[int], prediction: list[int]) -> float:
+    true_positive = sum(bool(t) and bool(p) for t, p in zip(truth, prediction))
+    false_positive = sum(not t and p for t, p in zip(truth, prediction))
+    false_negative = sum(t and not p for t, p in zip(truth, prediction))
+    denominator = 2 * true_positive + false_positive + false_negative
+    return 0.0 if denominator == 0 else 2 * true_positive / denominator
+
+
+def event_f1_by_session(
+    truth: list[int], prediction: list[int], sessions: list[str], *, event: str
+) -> float:
+    actual, predicted = [], []
+    previous_session = None
+    for index in range(1, len(truth)):
+        if sessions[index] != previous_session and sessions[index] != sessions[index - 1]:
+            previous_session = sessions[index]
+            continue
+        before_truth, before_prediction = truth[index - 1], prediction[index - 1]
+        current_truth, current_prediction = truth[index], prediction[index]
+        if event == "steer_onset":
+            actual.append(int(before_truth == 0 and current_truth != 0))
+            predicted.append(int(before_prediction == 0 and current_prediction != 0))
+        elif event == "steer_release":
+            actual.append(int(before_truth != 0 and current_truth == 0))
+            predicted.append(int(before_prediction != 0 and current_prediction == 0))
+        elif event == "brake_onset":
+            actual.append(int(not before_truth and current_truth))
+            predicted.append(int(not before_prediction and current_prediction))
+        else:
+            raise ValueError(f"unknown event: {event}")
+        previous_session = sessions[index]
+    return binary_f1(actual, predicted)
+
+
+def safety_selection_score(metrics: dict[str, float], selection: dict) -> float:
+    """Score a checkpoint for causal behavior, not just frame-level steering."""
+    weights = {
+        "steer_macro_f1": 1.0,
+        "steer_onset_f1": 0.25,
+        "steer_release_f1": 0.15,
+        "brake_f1": 0.20,
+        "brake_onset_f1": 0.25,
+        "false_turn_rate": -0.25,
+        "neutral_rate": -0.10,
+    }
+    weights.update(selection.get("weights", {}))
+    return sum(float(weights[key]) * float(metrics[key]) for key in weights)
+
+
 def class_balance_weights(
     counts: list[float], mode: str, *, maximum: float | None = None, beta: float = 0.999
 ) -> torch.Tensor:
@@ -261,6 +310,7 @@ def main() -> None:
 
     best_val = float("inf")
     best_macro_f1 = -1.0
+    best_selection = -float("inf")
     history: list[dict[str, float]] = []
     total_steps = len(loader) * train_cfg["epochs"]
     completed_steps = 0
@@ -322,6 +372,10 @@ def main() -> None:
             status="validating", epoch=epoch, batch=len(loader), batches_in_epoch=len(loader)
         )
         val_losses, correct, total = [], 0, 0
+        validation_steer_truth: list[int] = []
+        validation_steer_prediction: list[int] = []
+        validation_brake_truth: list[int] = []
+        validation_brake_prediction: list[int] = []
         steer_truth, steer_prediction = (
             [[] for _ in range(target_horizon)],
             [[] for _ in range(target_horizon)],
@@ -346,11 +400,38 @@ def main() -> None:
                 predicted = outputs["steer_logits"].argmax(dim=-1).cpu()
                 correct += int((predicted == target_steer.cpu()).sum())
                 total += predicted.numel()
+                # Validation class IDs are 0/1/2; event metrics use the
+                # semantic steering values -1/0/+1 used by deployment replay.
+                validation_steer_truth.extend((target_steer[:, 0].cpu() - 1).tolist())
+                validation_steer_prediction.extend((predicted[:, 0] - 1).tolist())
+                validation_brake_truth.extend(target_pedals[:, 0, 1].cpu().int().tolist())
+                validation_brake_prediction.extend(
+                    (torch.sigmoid(outputs["pedal_logits"][:, 0, 1]) >= 0.5).cpu().int().tolist()
+                )
                 for horizon in range(target_horizon):
                     steer_prediction[horizon].extend(predicted[:, horizon].tolist())
                     steer_truth[horizon].extend(target_steer[:, horizon].cpu().tolist())
         train_mean = float(np.mean(train_losses))
         val_mean = float(np.mean(val_losses))
+        validation_sessions = [val_set.target_row(clip)["session_id"] for clip in val_set.clips]
+        event_metrics = {
+            f"{event}_f1": event_f1_by_session(
+                validation_steer_truth if event != "brake_onset" else validation_brake_truth,
+                validation_steer_prediction if event != "brake_onset" else validation_brake_prediction,
+                validation_sessions,
+                event=event,
+            )
+            for event in ("steer_onset", "steer_release", "brake_onset")
+        }
+        false_turn_rate = sum(
+            target == 0 and predicted != 0
+            for target, predicted in zip(validation_steer_truth, validation_steer_prediction)
+        ) / max(sum(target == 0 for target in validation_steer_truth), 1)
+        brake_f1 = binary_f1(validation_brake_truth, validation_brake_prediction)
+        neutral_rate = sum(
+            steer == 0 and not brake
+            for steer, brake in zip(validation_steer_prediction, validation_brake_prediction)
+        ) / max(len(validation_steer_prediction), 1)
         row = {
             "epoch": epoch,
             "train_loss": train_mean,
@@ -361,7 +442,14 @@ def main() -> None:
                 macro_f1(truth, prediction, [0, 1, 2])
                 for truth, prediction in zip(steer_truth, steer_prediction)
             ],
+            "brake_f1": brake_f1,
+            "false_turn_rate": false_turn_rate,
+            "neutral_rate": neutral_rate,
+            **event_metrics,
         }
+        row["safety_selection_score"] = safety_selection_score(
+            row, train_cfg.get("checkpoint_selection", {})
+        )
         history.append(row)
         (args.output / "metrics.json").write_text(json.dumps(history, indent=2), encoding="utf-8")
         print(json.dumps(row), flush=True)
@@ -389,6 +477,28 @@ def main() -> None:
             }
             torch.save(checkpoint, args.output / "best.pt")
             torch.save(checkpoint, args.output / "best_macro_f1.pt")
+        if row["safety_selection_score"] > best_selection:
+            best_selection = row["safety_selection_score"]
+            checkpoint = {
+                "model": model.state_dict(),
+                "config": config,
+                "epoch": epoch,
+                "val_loss": val_mean,
+                "steer_macro_f1": row["steer_macro_f1"],
+                "safety_selection_score": row["safety_selection_score"],
+                "selection_metrics": {
+                    key: row[key]
+                    for key in (
+                        "brake_f1",
+                        "false_turn_rate",
+                        "neutral_rate",
+                        "steer_onset_f1",
+                        "steer_release_f1",
+                        "brake_onset_f1",
+                    )
+                },
+            }
+            torch.save(checkpoint, args.output / "best_safety.pt")
         else:
             epochs_without_improvement += 1
         if early_stopping_patience and epochs_without_improvement >= early_stopping_patience:
