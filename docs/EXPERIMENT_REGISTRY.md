@@ -6,9 +6,11 @@ dlouhý proces nebyl při poslední kontrole aktivní.
 
 | Run / evidence | Stav | Význam |
 | --- | --- | --- |
-| `planned/foundation-dinov3-convnext-tiny` | planned / not started | Current first deliverable: frozen DINOv3 action-only policy against V8 on the existing grouped split and `gated_self` replay. Must record exact weight revision, license, checksum, transform and latency. |
-| `planned/offline-depth-anything-v2-small` | blocked on DINO gate | Offline-only relative-geometry teacher. It may be downloaded/audited only after a reproducible DINO baseline; never a live policy input. |
-| `planned/offline-raft-small` | blocked on DINO gate | Offline-only motion teacher. It may be downloaded/audited only after a reproducible DINO baseline; never a live policy input. |
+| `experiments/v9-dinov3-foundation-seed23` | complete / rejected | Frozen DINOv3 ConvNeXt Tiny, action-only development candidate. It avoids self-history collapse and improves brake F1 to `0.0689`, but `gated_self` steering-onset F1 is `0.0395`, below the predeclared `0.05` gate; no GuardNet, teacher, holdout or live promotion. See `v9-steering-onset-audit.json`. |
+| `experiments/v9-dinov3-foundation-seed23/v9-steering-onset-audit.json` | complete / diagnostic | Across all four validation sessions, 643/708 labelled directional onsets have no same-direction onset within 6 ticks early to 12 ticks late. Of 65 matches, 56 are late (median 5 ticks / about 667 ms). This identifies onset responsiveness and directional imbalance as the next hypothesis-selection target, not a license for another sweep. |
+| `experiments/v9-dinov3-foundation-seed23/v9-onset-review-queue.json` | prepared / human review | Balanced 120-case review queue of missed directional onsets with 2.0 seconds before and 0.8 seconds after context. Use `docs/V9_ONSET_REVIEW.md`; review outcome selects one registered next hypothesis. |
+| `planned/offline-depth-anything-v2-small` | blocked on DINO gate | Offline-only relative-geometry teacher. V9 failed its DINO gate, so it remains blocked; never a live policy input. |
+| `planned/offline-raft-small` | blocked on DINO gate | Offline-only motion teacher. V9 failed its DINO gate, so it remains blocked; never a live policy input. |
 | `experiments/v3-systematic` | complete / consumed | Historický výběr V3; uzavřený výsledek. |
 | `experiments/v3-finetune/ft_both` | complete / rejected | History-dropout neopravila self-collapse. |
 | `experiments/v3-timegrid-finetune/ft_control` | complete / rejected | Bez promo kandidáta. |

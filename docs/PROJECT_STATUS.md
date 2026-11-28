@@ -1,4 +1,4 @@
-# WD2 project status — 2026-07-28
+# WD2 project status — 2026-07-29
 
 Operational status: P0 reproducibility cleanup is complete (`.venv/bin/pytest -q`
 = 62 passed, Ruff clean, checkpoint/runtime contract unified). Run ownership and
@@ -10,12 +10,13 @@ next controller branch. Live control remains disabled.
 
 ## Current decision
 
-The project now tests whether pretrained visual representation is the missing
-constraint. The next and only authorized controller implementation is a frozen
-DINOv3 ConvNeXt Tiny scene encoder with causal RGB history, no raw previous
-actions, and the existing grouped development/replay contract. It must beat V8
-before Depth Anything, RAFT, a route command input, recovery collection or any
-additional architecture work is authorized.
+The frozen DINOv3 ConvNeXt Tiny action-only candidate (V9) is complete and
+rejected on the existing grouped development/replay contract. It avoids the
+previous self-history collapse and clears the nondegeneracy, braking, false-turn
+and persistence checks, but its `gated_self` steering-onset F1 is `0.0395`,
+below the preregistered `0.05` minimum. Depth Anything, RAFT, a route command
+input, recovery collection and additional architecture work remain blocked
+pending a focused onset-error audit and a newly registered hypothesis.
 
 Depth Anything V2 Small and RAFT Small are planned offline teachers only. They
 will create confidence-masked geometry and motion targets for auxiliary heads;
@@ -37,6 +38,30 @@ results remain recorded, but it is now an **offline-only reference**.
 
 The clean holdout remains sealed and was not used during the P0 investigation.
 No V3 live smoke test is currently authorized.
+
+## V9 foundation-policy result
+
+`artifacts/experiments/v9-dinov3-foundation-seed23/REPORT.json` records the
+frozen DINOv3 ConvNeXt Tiny action-only candidate. Its `gated_self` replay has
+steering macro-F1 `0.3853`, positive persistence gain `+0.0212`, brake F1
+`0.0689`, false-turn rate `0.0215` and neutral rate `0.3116`. The candidate is
+nevertheless rejected because steering-onset F1 is `0.0395` (threshold `0.05`).
+This is development-only evidence: it does not reopen the consumed holdout or
+authorize GuardNet preparation or live control. The follow-up onset audit is
+stored beside the run as `v9-steering-onset-audit.json`.
+
+### V9 steering-onset audit
+
+The directional timing audit found 708 labelled steering onsets but only 105
+predicted directional onsets. Within a permissive timing window of 6 ticks
+early to 12 ticks late (0.8 s late at 7.5 Hz), 643 targets had no
+same-direction prediction. Of the 65 matched events, 56 were late and the
+median prediction was 5 ticks (about 667 ms) late. Every validation session
+shows the same pattern. The action distribution is also strongly asymmetric:
+91 predicted left onsets for 375 targets, versus 14 predicted right onsets for
+333 targets. The audit's `exact_f1` is intentionally directional, unlike the
+existing direction-agnostic gate metric, and is therefore a diagnostic rather
+than a replacement promotion threshold.
 
 ## P0 ActionGate result
 
